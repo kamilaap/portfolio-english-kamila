@@ -1,4 +1,4 @@
-export const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+export const API_URL = import.meta.env.VITE_API_URL || "https://portfolio-english-kamila.vercel.app";
 export const apiRequest = async (path, options = {}) => {
   const token = localStorage.getItem("admin_token");
   const headers = { ...(options.headers || {}) };
