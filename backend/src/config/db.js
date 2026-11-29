@@ -10,7 +10,11 @@ const db = new Pool({
   port: Number(process.env.DB_PORT || 5432),
   user: process.env.DB_USER || "postgres",
   password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME || "my_learning_journey",
+  database: process.env.DB_NAME || "portfolio",
+
+  ssl: process.env.NODE_ENV === "production"
+    ? { rejectUnauthorized: false }
+    : false,
 });
 
 db.on("connect", () => {
