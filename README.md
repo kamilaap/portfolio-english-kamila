@@ -1,66 +1,165 @@
 # PORTFOLIO KAMILA — Full-stack Portfolio + Admin CMS
 
-Stack: React + Vite + Tailwind CSS, Express (ES Modules), MySQL, JWT, Multer.
+Stack: React + Vite + Tailwind CSS, Express (ES Modules), PostgreSQL, JWT, Multer.
 
 ## Requirements
 - Node.js 20+
-- MySQL (Laragon/phpMyAdmin works)
+- PostgreSQL 18+
+- pgAdmin 4
 
 ## 1. Database
-Create a database named `my_learning_journey` in phpMyAdmin, then import `database/schema.sql`.
+
+Buat database bernama `my_learning_journey` di PostgreSQL melalui pgAdmin.
+
+Kemudian jalankan file SQL schema PostgreSQL untuk membuat tabel yang dibutuhkan.
+
+Database menggunakan PostgreSQL dengan konfigurasi koneksi melalui file `.env`.
 
 ## 2. Backend
+
+Masuk ke folder backend:
+
 ```bash
 cd backend
-cp .env.example .env
 npm install
 npm run seed:admin
 npm run dev
 ```
-Edit `.env` with your MySQL credentials before starting. Default admin:
+
+Pastikan konfigurasi database pada file `.env` sudah sesuai dengan PostgreSQL lokal.
+
+Contoh konfigurasi:
+
+```env
+PORT=5000
+
+DB_HOST=localhost
+DB_PORT=5432
+DB_USER=postgres
+DB_PASSWORD=YOUR_POSTGRES_PASSWORD
+DB_NAME=my_learning_journey
+
+JWT_SECRET=YOUR_SECRET_KEY
+
+ADMIN_NAME=Portfolio Admin
+ADMIN_EMAIL=kp.herlambang@gmail.com
+ADMIN_PASSWORD=Admin123!
+
+FRONTEND_URL=http://localhost:5173
+```
+
+**Default admin account:**
 - Email: `kp.herlambang@gmail.com`
 - Password: `Admin123!`
-Change these immediately after first login (or change ADMIN_EMAIL / ADMIN_PASSWORD before running seed).
+
+Ubah password dan JWT secret menjadi nilai yang lebih aman sebelum deployment.
 
 Backend: http://localhost:5000
-Health: http://localhost:5000/api/health
+
+Health Check: http://localhost:5000/api/health
 
 ## 3. Frontend
-Open a second terminal:
+
+Buka terminal baru:
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173
+
+Buka browser:
+
+http://localhost:5173
 
 ## URLs
+
 - Public portfolio: `/`
 - Admin login: `/admin/login`
 - Admin dashboard: `/admin`
 
 ## Features
-- Public pages read content from the API/MySQL.
-- Admin login uses JWT authentication.
-- Admin can create, edit, and delete materials, assignments, group work, post tests, reflections, and gallery entries.
-- Admin can edit profile and upload profile photo.
-- Uploaded images are stored in `backend/uploads`.
-- Admin API endpoints are protected by JWT middleware.
 
-This is a local development starter. For deployment, use HTTPS, a strong unique JWT_SECRET, restrict CORS, and configure persistent file storage.
+- Public portfolio menampilkan konten dari API.
+- Admin login menggunakan JWT authentication.
+- Admin dapat menambah, mengedit, dan menghapus:
+  - Materials
+  - Assignments
+  - Group Work
+  - Post Tests
+  - Reflections
+  - Gallery
+- Admin dapat mengedit profil.
+- Admin dapat mengunggah foto profil.
+- File upload disimpan di `backend/uploads`.
+- Admin API endpoints dilindungi JWT middleware.
+- Database menggunakan PostgreSQL.
 
-## Multiple file attachments
-Materials, Assignments, Group Work, and Post Tests support up to **10 files per entry**, with a maximum of **10 MB per file**. Supported formats: PDF, DOC, DOCX, JPG, JPEG, PNG, WEBP, and GIF.
+## Multiple File Attachments
 
-- Admin can upload multiple attachments when creating or editing an entry, and remove existing attachments individually.
-- Public visitors can preview PDF and image files in a new browser tab and download every supported file.
-- Files are stored in `backend/uploads`; metadata is stored in the `content_files` MySQL table.
+Materials, Assignments, Group Work, dan Post Tests mendukung maksimal **10 file attachment per konten**.
 
-### Existing database upgrade
-If you already imported the previous `schema.sql`, open phpMyAdmin, select the `my_learning_journey` database, and import `database/migrations/001_create_content_files.sql` once. If you are creating the database from scratch, the updated `database/schema.sql` already creates this table; do not need to run the migration separately.
+Ketentuan file:
+- Maksimal 10 file per konten.
+- Maksimal 10 MB per file.
+- Format yang didukung: PDF, DOC, DOCX, JPG, JPEG, PNG, WEBP, dan GIF.
 
-Restart the backend after updating the project:
+Fitur attachment:
+- Admin dapat mengunggah beberapa file saat membuat atau mengedit konten.
+- Admin dapat menghapus attachment yang sudah diunggah secara individual.
+- Pengunjung dapat melihat preview PDF dan gambar melalui tab browser baru.
+- Pengunjung dapat mengunduh attachment yang tersedia.
+
+File disimpan di:
+
+```text
+backend/uploads
+```
+
+Metadata file disimpan pada tabel:
+
+```text
+content_files
+```
+
+## Database Tables
+
+Database `my_learning_journey` menggunakan tabel:
+
+- admins
+- profiles
+- materials
+- assignments
+- group_work
+- post_tests
+- reflections
+- gallery
+- content_files
+
+## Development
+
+Menjalankan backend:
+
 ```bash
 cd backend
 npm run dev
 ```
+
+Menjalankan frontend:
+
+```bash
+cd frontend
+npm run dev
+```
+
+## Deployment
+
+Proyek ini masih digunakan dalam local development.
+
+Untuk deployment:
+- Gunakan HTTPS.
+- Gunakan JWT secret yang kuat dan unik.
+- Batasi konfigurasi CORS.
+- Gunakan database PostgreSQL production.
+- Pastikan file upload menggunakan persistent storage.
+- Jangan mengunggah file `.env` ke repository publik.
