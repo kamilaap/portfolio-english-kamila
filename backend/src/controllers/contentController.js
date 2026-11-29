@@ -201,10 +201,13 @@ export async function listContent(req, res) {
       [table]
     );
 
-    const result = rows.map((row) => ({
-      ...row,
-      attachments: files.filter((f) => String(f.content_id) === String(row.id)),
-    }));
+    const result = rows.map((row) => {
+      const rowFiles = files.filter(
+        (f) => String(f.content_id) === String(row.id)
+      );
+      // Frontend membaca `item.files`; `attachments` dipertahankan untuk kompatibilitas
+      return { ...row, files: rowFiles, attachments: rowFiles };
+    });
 
     res.json(result);
   } catch (err) {
@@ -415,15 +418,13 @@ export async function deleteContentFile(req, res) {
 
 export async function downloadContentFile(req, res) {
   try {
-    const table = getTable(req);
-    const contentId = Number(req.params.id);
-    const fileId = Number(req.params.fileId);
-    if (!contentId || !fileId) throw new Error("Invalid id.");
+    // Frontend memanggil: GET /api/files/:id/download  (id = id file)
+    const fileId = Number(req.params.fileId || req.params.id);
+    if (!fileId) throw new Error("Invalid id.");
 
     const { rows } = await db.query(
-      `SELECT file_path FROM content_files
-       WHERE id = $1 AND content_id = $2 AND content_type = $3`,
-      [fileId, contentId, table]
+      `SELECT file_path FROM content_files WHERE id = $1`,
+      [fileId]
     );
 
     if (rows.length === 0) {
