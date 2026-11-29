@@ -271,3 +271,62 @@ export async function deleteContent(req, res) {
     if (connection) connection.release();
   }
 }
+
+export async function deleteContentFile(req, res) {
+  let connection;
+
+  try {
+    const table = getTable(req);
+    const contentId = Number(req.params.id);
+    const fileId = Number(req.params.fileId);
+    if (!contentId || !fileId) throw new Error("Invalid id.");
+
+    connection = await db.connect();
+
+    const { rows } = await connection.query(
+      `DELETE FROM content_files
+       WHERE id = $1 AND content_id = $2 AND content_type = $3
+       RETURNING public_id, resource_type`,
+      [fileId, contentId, table]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: "File not found." });
+    }
+
+    await removeUploaded(rows).catch((e) => console.error(e));
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.message });
+  } finally {
+    if (connection) connection.release();
+  }
+}
+
+export async function downloadContentFile(req, res) {
+  try {
+    const table = getTable(req);
+    const contentId = Number(req.params.id);
+    const fileId = Number(req.params.fileId);
+    if (!contentId || !fileId) throw new Error("Invalid id.");
+
+    const { rows } = await db.query(
+      `SELECT file_path FROM content_files
+       WHERE id = $1 AND content_id = $2 AND content_type = $3`,
+      [fileId, contentId, table]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: "File not found." });
+    }
+
+    // Paksa browser mengunduh lewat flag Cloudinary
+    const url = rows[0].file_path.replace("/upload/", "/upload/fl_attachment/");
+    res.redirect(url);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ error: err.message });
+  }
+}
