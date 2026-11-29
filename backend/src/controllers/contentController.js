@@ -1,12 +1,29 @@
 import db from "../config/db.js";
 import cloudinary, { deleteAsset } from "../config/cloudinary.js";
 
-// Tabel konten yang valid (whitelist, aman dipakai di query)
-// SESUAIKAN dengan nama tabel di database kamu
-const tables = new Set(["materials", "assignments", "group_work"]);
+/* ============================================================
+   Konfigurasi
+   ============================================================ */
 
-// Tabel yang boleh punya lampiran file (sebelumnya `uploadableTypes` belum didefinisikan)
-const uploadableTypes = new Set(["materials", "assignments", "group_work"]);
+// Tabel konten yang valid (whitelist, aman dipakai di query)
+const tables = new Set([
+  "materials",
+  "assignments",
+  "group_work",
+  "post_tests",
+  "reflections",
+  "gallery",
+]);
+
+// Tabel yang boleh punya lampiran file
+const uploadableTypes = new Set([
+  "materials",
+  "assignments",
+  "group_work",
+  "post_tests",
+  "reflections",
+  "gallery",
+]);
 
 const allowedTypes = new Set([
   "application/pdf",
@@ -18,15 +35,74 @@ const allowedTypes = new Set([
   "image/gif",
 ]);
 
-/* ---------- Helpers ---------- */
+// Kolom yang tidak boleh diisi dari body request
+const protectedColumns = new Set(["id", "created_at", "updated_at"]);
+
+const textTypes = new Set(["text", "character varying", "character"]);
+const jsonTypes = new Set(["json", "jsonb"]);
+
+/* ============================================================
+   Helpers
+   ============================================================ */
 
 function getTable(req) {
-  // Sesuaikan dengan route kamu: /:type, atau ambil dari req.params.table
   const table = req.params.type || req.params.table;
   if (!tables.has(table)) {
     throw new Error("Invalid content type.");
   }
   return table;
+}
+
+// Baca daftar kolom tabel langsung dari database (di-cache per instance)
+const columnCache = new Map();
+
+async function getColumns(table, client = db) {
+  if (columnCache.has(table)) return columnCache.get(table);
+
+  const { rows } = await client.query(
+    `SELECT column_name, data_type, is_nullable, column_default
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1
+     ORDER BY ordinal_position`,
+    [table]
+  );
+
+  const columns = rows.map((r) => ({
+    name: r.column_name,
+    type: r.data_type,
+    nullable: r.is_nullable === "YES",
+    hasDefault: r.column_default !== null,
+  }));
+
+  columnCache.set(table, columns);
+  return columns;
+}
+
+function normalizeValue(value, column) {
+  if (value === undefined) return undefined;
+
+  // String kosong -> NULL untuk kolom non-teks (tanggal, angka, dll)
+  if (value === "" && !textTypes.has(column.type)) return null;
+
+  if (jsonTypes.has(column.type) && value !== null && typeof value !== "string") {
+    return JSON.stringify(value);
+  }
+
+  return value;
+}
+
+// Ambil hanya field di body yang memang ada sebagai kolom di tabel
+function pickFields(body, columns) {
+  const fields = [];
+
+  for (const col of columns) {
+    if (protectedColumns.has(col.name)) continue;
+    if (!Object.prototype.hasOwnProperty.call(body, col.name)) continue;
+
+    fields.push({ column: col, value: normalizeValue(body[col.name], col) });
+  }
+
+  return fields;
 }
 
 export function signUpload(_req, res) {
@@ -108,30 +184,32 @@ async function saveFiles(connection, contentId, contentType, attachments = []) {
   }
 }
 
-/* ---------- Controllers (INI yang sebelumnya hilang) ---------- */
+/* ============================================================
+   Controllers
+   ============================================================ */
 
 export async function listContent(req, res) {
   try {
     const table = getTable(req);
 
     const { rows } = await db.query(
-      `SELECT * FROM ${table} ORDER BY id DESC`
+      `SELECT * FROM "${table}" ORDER BY id DESC`
     );
 
     const { rows: files } = await db.query(
-      `SELECT * FROM content_files WHERE content_type = $1`,
+      `SELECT * FROM content_files WHERE content_type = $1 ORDER BY id ASC`,
       [table]
     );
 
     const result = rows.map((row) => ({
       ...row,
-      attachments: files.filter((f) => f.content_id === row.id),
+      attachments: files.filter((f) => String(f.content_id) === String(row.id)),
     }));
 
     res.json(result);
   } catch (err) {
     console.error(err);
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   }
 }
 
@@ -143,16 +221,38 @@ export async function createContent(req, res) {
     const table = getTable(req);
     attachments = readAttachments(req, table);
 
-    const { title, description } = req.body;
-    if (!title) throw new Error("Title is required.");
+    const columns = await getColumns(table);
+    const fields = pickFields(req.body, columns);
+
+    // Cek kolom wajib (NOT NULL tanpa default) yang belum diisi
+    const provided = new Set(fields.map((f) => f.column.name));
+    const missing = columns.filter(
+      (c) =>
+        !protectedColumns.has(c.name) &&
+        !c.nullable &&
+        !c.hasDefault &&
+        !provided.has(c.name)
+    );
+    if (missing.length) {
+      throw new Error(`Missing required field: ${missing.map((m) => m.name).join(", ")}`);
+    }
 
     connection = await db.connect();
     await connection.query("BEGIN");
 
-    const { rows } = await connection.query(
-      `INSERT INTO ${table} (title, description) VALUES ($1, $2) RETURNING id`,
-      [title, description || ""]
-    );
+    let rows;
+    if (fields.length) {
+      const names = fields.map((f) => `"${f.column.name}"`).join(", ");
+      const placeholders = fields.map((_, i) => `$${i + 1}`).join(", ");
+      ({ rows } = await connection.query(
+        `INSERT INTO "${table}" (${names}) VALUES (${placeholders}) RETURNING id`,
+        fields.map((f) => f.value)
+      ));
+    } else {
+      ({ rows } = await connection.query(
+        `INSERT INTO "${table}" DEFAULT VALUES RETURNING id`
+      ));
+    }
 
     await saveFiles(connection, rows[0].id, table, attachments);
     await connection.query("COMMIT");
@@ -161,9 +261,8 @@ export async function createContent(req, res) {
   } catch (err) {
     console.error(err);
     if (connection) await connection.query("ROLLBACK").catch(() => {});
-    // Hapus file yang sudah terlanjur diupload ke Cloudinary
     await removeUploaded(attachments).catch(() => {});
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   } finally {
     if (connection) connection.release();
   }
@@ -180,8 +279,8 @@ export async function updateContent(req, res) {
 
     attachments = readAttachments(req, table);
 
-    const { title, description } = req.body;
-    if (!title) throw new Error("Title is required.");
+    const columns = await getColumns(table);
+    const fields = pickFields(req.body, columns);
 
     // ID file lama yang ingin dihapus (opsional)
     const removeIds = Array.isArray(req.body.removeFileIds)
@@ -191,15 +290,24 @@ export async function updateContent(req, res) {
     connection = await db.connect();
     await connection.query("BEGIN");
 
-    const updated = await connection.query(
-      `UPDATE ${table} SET title = $1, description = $2 WHERE id = $3 RETURNING id`,
-      [title, description || "", id]
-    );
+    let found;
+    if (fields.length) {
+      const sets = fields.map((f, i) => `"${f.column.name}" = $${i + 1}`);
+      if (columns.some((c) => c.name === "updated_at")) {
+        sets.push(`"updated_at" = NOW()`);
+      }
+      found = await connection.query(
+        `UPDATE "${table}" SET ${sets.join(", ")} WHERE id = $${fields.length + 1} RETURNING id`,
+        [...fields.map((f) => f.value), id]
+      );
+    } else {
+      found = await connection.query(`SELECT id FROM "${table}" WHERE id = $1`, [id]);
+    }
 
-    if (updated.rowCount === 0) {
+    if (found.rowCount === 0) {
       await connection.query("ROLLBACK");
       await removeUploaded(attachments).catch(() => {});
-      return res.status(404).json({ error: "Content not found." });
+      return res.status(404).json({ error: "Content not found.", message: "Content not found." });
     }
 
     let toRemove = [];
@@ -224,7 +332,7 @@ export async function updateContent(req, res) {
     console.error(err);
     if (connection) await connection.query("ROLLBACK").catch(() => {});
     await removeUploaded(attachments).catch(() => {});
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   } finally {
     if (connection) connection.release();
   }
@@ -249,13 +357,13 @@ export async function deleteContent(req, res) {
     );
 
     const deleted = await connection.query(
-      `DELETE FROM ${table} WHERE id = $1`,
+      `DELETE FROM "${table}" WHERE id = $1`,
       [id]
     );
 
     if (deleted.rowCount === 0) {
       await connection.query("ROLLBACK");
-      return res.status(404).json({ error: "Content not found." });
+      return res.status(404).json({ error: "Content not found.", message: "Content not found." });
     }
 
     await connection.query("COMMIT");
@@ -266,7 +374,7 @@ export async function deleteContent(req, res) {
   } catch (err) {
     console.error(err);
     if (connection) await connection.query("ROLLBACK").catch(() => {});
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   } finally {
     if (connection) connection.release();
   }
@@ -291,7 +399,7 @@ export async function deleteContentFile(req, res) {
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({ error: "File not found." });
+      return res.status(404).json({ error: "File not found.", message: "File not found." });
     }
 
     await removeUploaded(rows).catch((e) => console.error(e));
@@ -299,7 +407,7 @@ export async function deleteContentFile(req, res) {
     res.json({ success: true });
   } catch (err) {
     console.error(err);
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   } finally {
     if (connection) connection.release();
   }
@@ -319,7 +427,7 @@ export async function downloadContentFile(req, res) {
     );
 
     if (rows.length === 0) {
-      return res.status(404).json({ error: "File not found." });
+      return res.status(404).json({ error: "File not found.", message: "File not found." });
     }
 
     // Paksa browser mengunduh lewat flag Cloudinary
@@ -327,6 +435,6 @@ export async function downloadContentFile(req, res) {
     res.redirect(url);
   } catch (err) {
     console.error(err);
-    res.status(400).json({ error: err.message });
+    res.status(400).json({ error: err.message, message: err.message });
   }
 }
