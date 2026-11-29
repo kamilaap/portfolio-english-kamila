@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { API_URL, apiRequest } from "../services/api";
+import { apiRequest } from "../services/api";
 import PageHeader from "../components/PageHeader";
+
+const MAX_FILE_MB = 10;
 
 const schemas = {
   materials: { title: "Manage Materials", fields: [["title", "Title"], ["meeting", "Meeting"], ["description", "Description", "textarea"]], attachments: true },
@@ -10,6 +12,20 @@ const schemas = {
   reflections: { title: "Manage Reflections", fields: [["title", "Title"], ["meeting", "Meeting"], ["content", "Reflection", "textarea"]] },
   gallery: { title: "Manage Gallery", fields: [["title", "Title"], ["description", "Description", "textarea"], ["image_url", "Image URL"]] }
 };
+
+const mimeByExt = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif"
+};
+
+const mimeOf = (file) =>
+  file.type || mimeByExt[file.name.split(".").pop().toLowerCase()] || "";
 
 const emptyForm = (schema) => Object.fromEntries((schema?.fields || []).map(([key]) => [key, ""]));
 const readableSize = (bytes) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -42,13 +58,31 @@ export default function ManageContent({ type }) {
     const incoming = Array.from(event.target.files || []);
     const existingCount = editingItem?.files?.length || 0;
     const combined = [...selectedFiles, ...incoming];
-    if (existingCount + combined.length > 10) { setMessage("A maximum of 10 files is allowed per content item."); event.target.value = ""; return; }
-    const tooLarge = incoming.find((file) => file.size > 50 * 1024 * 1024);
-    if (tooLarge) { setMessage(`${tooLarge.name} exceeds the 50 MB limit.`); event.target.value = ""; return; }
+
+    if (existingCount + combined.length > 10) {
+      setMessage("A maximum of 10 files is allowed per content item.");
+      event.target.value = "";
+      return;
+    }
+
+    const tooLarge = incoming.find((file) => file.size > MAX_FILE_MB * 1024 * 1024);
+    if (tooLarge) {
+      setMessage(`${tooLarge.name} exceeds the ${MAX_FILE_MB} MB limit (${readableSize(tooLarge.size)}). Please compress it first.`);
+      event.target.value = "";
+      return;
+    }
+
     const allowed = /\.(pdf|doc|docx|jpg|jpeg|png|webp|gif)$/i;
     const invalid = incoming.find((file) => !allowed.test(file.name));
-    if (invalid) { setMessage(`${invalid.name} is not a supported format.`); event.target.value = ""; return; }
-    setSelectedFiles(combined); setMessage(""); event.target.value = "";
+    if (invalid) {
+      setMessage(`${invalid.name} is not a supported format.`);
+      event.target.value = "";
+      return;
+    }
+
+    setSelectedFiles(combined);
+    setMessage("");
+    event.target.value = "";
   }
 
   async function removeExistingFile(fileId) {
@@ -59,19 +93,54 @@ export default function ManageContent({ type }) {
     } catch (error) { setMessage(error.message); }
   }
 
+  async function uploadToCloudinary(files) {
+    const sign = await apiRequest("/api/uploads/sign", { method: "POST" });
+    const results = [];
+
+    for (const file of files) {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("api_key", sign.apiKey);
+      body.append("timestamp", sign.timestamp);
+      body.append("signature", sign.signature);
+      body.append("folder", sign.folder);
+
+      const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${sign.cloudName}/auto/upload`,
+        { method: "POST", body }
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error?.message || `Failed to upload ${file.name}.`);
+      }
+
+      results.push({
+        file_name: file.name,
+        file_path: data.secure_url,
+        file_type: mimeOf(file),
+        file_size: file.size,
+        public_id: data.public_id,
+        resource_type: data.resource_type,
+      });
+    }
+
+    return results;
+  }
+
   async function submit(event) {
     event.preventDefault(); setMessage(""); setBusy(true);
     try {
-      let options;
-      if (schema.attachments) {
-        const body = new FormData();
-        Object.entries(form).forEach(([key, value]) => body.append(key, value ?? ""));
-        selectedFiles.forEach((file) => body.append("files", file));
-        options = { method: editId ? "PUT" : "POST", body };
-      } else {
-        options = { method: editId ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) };
+      let attachments = [];
+      if (schema.attachments && selectedFiles.length) {
+        setMessage("Uploading files...");
+        attachments = await uploadToCloudinary(selectedFiles);
       }
-      await apiRequest(editId ? `/api/${type}/${editId}` : `/api/${type}`, options);
+      await apiRequest(editId ? `/api/${type}/${editId}` : `/api/${type}`, {
+        method: editId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, attachments }),
+      });
       setMessage("Content saved successfully."); reset(); await load();
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
@@ -108,7 +177,7 @@ export default function ManageContent({ type }) {
         </label>)}
 
         {schema.attachments && <div className="mb-4 rounded-xl border border-dashed border-violet-300 bg-violet-50/50 p-4">
-          <label className="block text-xs font-bold text-slate-600">Upload attachments <span className="font-normal">(max. 10 files, 50 MB each)</span>
+          <label className="block text-xs font-bold text-slate-600">Upload attachments <span className="font-normal">(max. 10 files, {MAX_FILE_MB} MB each)</span>
             <input type="file" multiple accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.gif" onChange={chooseFiles} className="mt-2 block w-full text-xs" />
           </label>
           <p className="mt-2 text-[11px] text-slate-500">Supported: PDF, DOC, DOCX, JPG, PNG, WEBP, GIF.</p>

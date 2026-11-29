@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { API_URL, getItems } from "../services/api";
 import PageHeader from "../components/PageHeader";
+import { API_URL, getItems, assetUrl } from "../services/api";
 
 const config = {
   materials: { title: "Learning Materials", description: "Explore the materials from each meeting." },
@@ -31,7 +31,7 @@ export default function ContentPage({ type }) {
     {items.length === 0 && !error && <div className="rounded-2xl border border-pink-100 bg-white p-8 text-center text-slate-400">No content has been published yet.</div>}
     <div className="grid gap-4 md:grid-cols-2">
       {items.map((item) => <article key={item.id} className="rounded-2xl border border-pink-100 bg-white p-5 shadow-soft">
-        {item.image_url && <img src={`${API_URL}${item.image_url}`} className="mb-3 h-44 w-full rounded-xl object-cover" alt={item.title} />}
+        {item.image_url && <img src={assetUrl(item.image_url)} className="mb-3 h-44 w-full rounded-xl object-cover" alt={item.title} />}
         <h2 className="font-bold text-ink">{item.title}</h2>
         <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-500">{item.description || item.content}</p>
         {item.meeting && <p className="mt-3 text-xs text-violet-500">{item.meeting}</p>}
@@ -43,7 +43,7 @@ export default function ContentPage({ type }) {
           <h3 className="mb-3 text-xs font-extrabold uppercase tracking-wide text-violet-600">Attached files ({item.files.length})</h3>
           <div className="space-y-3">
             {item.files.map((file) => {
-              const previewUrl = `${API_URL}${file.file_path}`;
+              const previewUrl = assetUrl(file.file_path);
               const downloadUrl = `${API_URL}/api/files/${file.id}/download`;
               const image = file.file_type?.startsWith("image/");
               return <div key={file.id} className="flex items-center gap-3 rounded-xl bg-pink-50/60 p-3">

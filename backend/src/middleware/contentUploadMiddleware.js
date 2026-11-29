@@ -1,13 +1,4 @@
 import multer from "multer";
-import path from "path";
-import fs from "fs";
-import crypto from "crypto";
-
-const uploadDir = process.env.VERCEL
-  ? "/tmp/uploads"
-  : path.resolve("uploads");
-
-fs.mkdirSync(uploadDir, { recursive: true });
 
 const allowed = new Set([
   "application/pdf",
@@ -16,16 +7,8 @@ const allowed = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-  "image/gif"
+  "image/gif",
 ]);
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${crypto.randomUUID()}${ext}`);
-  }
-});
 
 const fileFilter = (_req, file, cb) => {
   if (allowed.has(file.mimetype)) return cb(null, true);
@@ -33,7 +16,7 @@ const fileFilter = (_req, file, cb) => {
 };
 
 export default multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter,
-  limits: { fileSize: 50 * 1024 * 1024, files: 10 }
+  limits: { fileSize: 4 * 1024 * 1024, files: 10 },
 }).array("files", 10);

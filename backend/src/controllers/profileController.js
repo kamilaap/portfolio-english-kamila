@@ -1,4 +1,5 @@
 import db from "../config/db.js";
+import { uploadBuffer } from "../config/cloudinary.js";
 
 export async function getProfile(_req, res) {
   try {
@@ -99,7 +100,15 @@ export async function uploadProfilePhoto(req, res) {
 
     const profileId = profileResult.rows[0].id;
 
-    const photo = `/uploads/${req.file.filename}`;
+       const result = await uploadBuffer(req.file.buffer, {
+      folder: "portfolio/profile",
+      public_id: "profile-photo",
+      overwrite: true,
+      invalidate: true,
+      resource_type: "image",
+    });
+
+    const photo = result.secure_url;
 
     await db.query(
       "UPDATE profiles SET photo = $1 WHERE id = $2",

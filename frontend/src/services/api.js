@@ -9,3 +9,5 @@ export const apiRequest = async (path, options = {}) => {
   return data;
 };
 export const getItems = (type) => apiRequest(`/api/${type}`);
+export const assetUrl = (path) =>
+  !path ? "" : path.startsWith("http") ? path : `${API_URL}${path}`;
