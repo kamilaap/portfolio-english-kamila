@@ -3,7 +3,10 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 
-const uploadDir = path.resolve("uploads");
+const uploadDir = process.env.VERCEL
+  ? "/tmp/uploads"
+  : path.resolve("uploads");
+
 fs.mkdirSync(uploadDir, { recursive: true });
 
 const allowed = new Set([
